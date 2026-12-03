@@ -1,0 +1,1 @@
+import type {Metadata} from 'next';import {MarketplaceHome} from '@/components/MarketplaceHome';export const metadata:Metadata={title:'Local fundis and home services',alternates:{canonical:'https://www.jitap.app/marketplace'}};export default function Page(){return <MarketplaceHome/>}
