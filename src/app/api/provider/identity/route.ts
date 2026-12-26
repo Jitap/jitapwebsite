@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getProviderSession} from '@/lib/provider-session-server';
 import {sameOrigin} from '@/lib/jitap-auth';
 import {isNativeApiClient} from '@/lib/jitap-session';
+import {safeMobileReturnUrl} from '@/lib/mobile-return-url';
 import {supabasePrivate} from '@/lib/coordinator-server';
 import {diditConfig,diditRequestSession,diditRetrieveDecision,type KycSession} from '@/lib/didit-server';
 export const runtime='nodejs';export const dynamic='force-dynamic';
@@ -51,10 +52,14 @@ export async function GET(req:NextRequest){
 }
 export async function POST(req:NextRequest){
  if(!isNativeApiClient(req)&&!sameOrigin(req))return reply({error:'Invalid origin'},403);
- if(Number(req.headers.get('content-length')||0)>400)return reply({error:'Request too large'},413);
+ if(Number(req.headers.get('content-length')||0)>1200)return reply({error:'Request too large'},413);
  const session=await getProviderSession(req);
  if(!session)return reply({error:'Provider sign-in required'},401);
- const body=await req.json().catch(()=>null) as {consent?:unknown}|null;
+ const body=await req.json().catch(()=>null) as {consent?:unknown;returnUrl?:unknown}|null;
+ // Only the native app may ask Didit to return to the app, and only to an app or Expo Go link.
+ const mobileReturnUrl=isNativeApiClient(req)?safeMobileReturnUrl(body?.returnUrl):null;
+ if(isNativeApiClient(req)&&body?.returnUrl!==undefined&&!mobileReturnUrl)
+  return reply({error:'Invalid return URL'},422);
  if(body?.consent!==true)return reply({error:'Please agree to the identity verification and biometric processing notice.'},422);
  const cfg=diditConfig();
  if(!cfg.enabled||!cfg.configured)return reply({error:'JiTap identity verification is temporarily unavailable because the live Didit connection is not yet active. Your provider profile is saved. JiTap will not ask for ID photos while this is being configured.',code:'DIDIT_LIVE_SETUP_PENDING'},503);
@@ -79,7 +84,7 @@ export async function POST(req:NextRequest){
    })
   });
   rowId=created[0]?.id||null;if(!rowId)throw Error('unable_to_reserve_session');
-  const result=await diditRequestSession(rowId);
+  const result=await diditRequestSession(rowId,mobileReturnUrl);
   const saved=await supabasePrivate<KycSession[]>('jitap_provider_kyc_sessions?id=eq.'+rowId,{
    method:'PATCH',headers:{Prefer:'return=representation'},
    body:JSON.stringify({didit_session_id:result.sessionId,verification_url:result.url,

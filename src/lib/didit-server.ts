@@ -47,7 +47,7 @@ export function diditVerifyWebhook(raw:string,headers:Headers):boolean{
  }
  return sameDigest(headers.get('x-signature'),safeDigest(raw,secret));
 }
-export async function diditRequestSession(sessionReference:string):Promise<{
+export async function diditRequestSession(sessionReference:string,mobileReturnUrl?:string|null):Promise<{
  sessionId:string;url:string;status:string
 }>{
  const cfg=diditConfig();
@@ -57,7 +57,11 @@ export async function diditRequestSession(sessionReference:string):Promise<{
  const parsedCallback=new URL(callbackBase);
  if(parsedCallback.protocol!=='https:'||parsedCallback.hostname==='www.jitap.app'&&cfg.environment==='sandbox')
   throw Error('didit_invalid_sandbox_callback');
- const callback=new URL('/provider?identity_return=1',parsedCallback.origin).toString();
+ const callbackUrl=new URL('/provider?identity_return=1',parsedCallback.origin);
+ // Mobile app sessions return through an https page that hands back to the app.
+ if(mobileReturnUrl){callbackUrl.pathname='/provider/identity-return';callbackUrl.search='';
+  callbackUrl.searchParams.set('app','1');callbackUrl.searchParams.set('return',mobileReturnUrl)}
+ const callback=callbackUrl.toString();
  const scenario=process.env.DIDIT_SANDBOX_SCENARIO||'approve';
  if(cfg.environment==='sandbox'&&!['approve','decline_document_expired','review_aml_possible_match'].includes(scenario))
   throw Error('didit_invalid_sandbox_scenario');
